@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 NHL strely – denný report (all situations, len základná časť).
-Tím   = 0,40 × L10 + 0,60 × sezóna,  kde hodnota = (SF/z + SA/z) / 2
-Zápas = tím A + tím B
+Strely A = 0,40 × (SF_A + SA_B)/2 [L10] + 0,60 × (SF_A + SA_B)/2 [sezóna]
+Zápas    = strely A + strely B
 Spustenie:  python nhl_strely.py            (dnešné zápasy)
             python nhl_strely.py 2026-11-29 (konkrétny deň)
 Výstup: nhl_strely.html vedľa skriptu. Boxscore sa cachujú v nhl_cache.json.
@@ -81,8 +81,16 @@ def team_calc(rows):
     s, l = value(rows), value(rows[-LAST_N:])
     if not s:
         return None
-    return {"gp": len(rows), "season": s, "l10": l,
-            "total": W_L10 * l[2] + W_SEASON * s[2]}
+    return {"gp": len(rows), "season": s, "l10": l}
+
+
+def expected(att, dfn):
+    """Strely tímu att = (SF att + SA dfn) / 2, zvlášť L10 a sezóna, potom 40/60."""
+    if not att or not dfn:
+        return None
+    l = (att["l10"][0] + dfn["l10"][1]) / 2
+    s = (att["season"][0] + dfn["season"][1]) / 2
+    return {"l10": l, "season": s, "total": W_L10 * l + W_SEASON * s}
 
 
 def fmt(x, d=2):
@@ -90,23 +98,23 @@ def fmt(x, d=2):
 
 
 def render(date, matches):
-    def team_block(abbr, c):
-        if not c:
+    def team_block(abbr, opp, ca, co, e):
+        if not e:
             return f"<div class='t'><b>{abbr}</b><span>bez dát</span></div>"
-        s, l = c["season"], c["l10"]
         return (f"<div class='t'><b>{abbr}</b>"
-                f"<span>L10: SF {fmt(l[0])} · SA {fmt(l[1])} → {fmt(l[2])} × 0,40 = {fmt(l[2]*W_L10,3)}</span>"
-                f"<span>Sezóna ({c['gp']} z): SF {fmt(s[0])} · SA {fmt(s[1])} → {fmt(s[2])} × 0,60 = {fmt(s[2]*W_SEASON,3)}</span>"
-                f"<em>{fmt(c['total'])}</em></div>")
+                f"<span>L10: {abbr} SF {fmt(ca['l10'][0])} + {opp} SA {fmt(co['l10'][1])} → {fmt(e['l10'])} × 0,40 = {fmt(e['l10']*W_L10,3)}</span>"
+                f"<span>Sezóna: {abbr} SF {fmt(ca['season'][0])} + {opp} SA {fmt(co['season'][1])} → {fmt(e['season'])} × 0,60 = {fmt(e['season']*W_SEASON,3)}</span>"
+                f"<em>{fmt(e['total'])}</em></div>")
 
     cards = []
     for m in matches:
         a, h = m["away"], m["home"]
-        tot = (m["a"]["total"] + m["h"]["total"]) if m["a"] and m["h"] else None
+        ea, eh = expected(m["a"], m["h"]), expected(m["h"], m["a"])
+        tot = (ea["total"] + eh["total"]) if ea and eh else None
         cards.append(
             f"<article><header><h2>{a} @ {h}</h2><time>{m['time']}</time>"
             f"<strong>{fmt(tot) if tot else '–'}</strong></header>"
-            f"{team_block(a, m['a'])}{team_block(h, m['h'])}</article>")
+            f"{team_block(a, h, m['a'], m['h'], ea)}{team_block(h, a, m['h'], m['a'], eh)}</article>")
     body = "\n".join(cards) or "<p>Žiadne zápasy základnej časti.</p>"
     gen = dt.datetime.now().strftime("%d.%m.%Y %H:%M")
     return f"""<!DOCTYPE html><html lang="sk"><head><meta charset="utf-8">
@@ -122,7 +130,7 @@ header strong{{margin-left:auto;font-size:22px;color:#f5b82e}}
 .t b{{grid-row:span 2}} .t span{{color:#aaa}} .t em{{grid-column:3;grid-row:1/span 2;align-self:center;font-style:normal;color:#f5b82e}}
 </style></head><body>
 <h1>NHL strely – {html.escape(date)}</h1>
-<div class="sub">Tím = 0,40 × L10 + 0,60 × sezóna · hodnota = (SF + SA) / 2 na zápas · all situations · vygenerované {gen}</div>
+<div class="sub">Strely tímu = (jeho SF + SA súpera) / 2 · 0,40 × L10 + 0,60 × sezóna · zápas = súčet · all situations · vygenerované {gen}</div>
 {body}
 </body></html>"""
 
